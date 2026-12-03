@@ -1,11 +1,11 @@
-# RMC Workflow — desktop app + rmctools library
+# RMC made easy!
 
 ## Install (once)
 
 ```
 pip install -r requirements.txt
 ```
-(Python 3.10 or newer; on Windows use the same `python` you used for run_local_tests.py.)
+(Python 3.10 or newer.)
 
 ## Start the app
 
@@ -28,13 +28,13 @@ or from this folder: `python -m rmcgui`.
 
 Steps, in order (each page explains itself at the top):
 
-1. Project & programs — pick the .dat (fills in .rmc6f and .dr), and RMCProfile_setup.bat
-2. Check run files — errors / warnings / notes; edit .dat values and save a copy
-3. Short-range order — measure Warren–Cowley α, edit a target, Monte Carlo to reach it, Clapp
-4. Thermal displacement — gaussdist with correlated motion, run for you
-5. Synthetic target — RMCProfile forward calculation (dummy data), degradation filters, save .dr
-6. Build HPC sweep — parameter table → checked runs + Slurm script in one zip
-7. Analyse results — heatmaps, trends, convergence, D(r), outlier flags
+1. Project & programs - pick the .dat (fills in .rmc6f and .dr), and RMCProfile_setup.bat
+2. Check run files - errors / warnings / notes; edit .dat values and save a copy
+3. Short-range order - measure Warren–Cowley α, edit a target, Monte Carlo to reach it, Clapp
+4. Thermal displacement - gaussdist with correlated motion, run for you
+5. Synthetic target - RMCProfile forward calculation (dummy data), degradation filters, save .dr
+6. Build HPC sweep - parameter table → checked runs + Slurm script in one zip
+7. Analyse results - heatmaps, trends, convergence, D(r), outlier flags
 
 ---
 

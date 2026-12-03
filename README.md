@@ -1,6 +1,7 @@
 # RMC made easy!
 
 Author: Tamanna Mishra (Mosaic Group) ft. Claude 
+
 Note: some scripts mentioned here aren't in this repository. They're referenced because they help the group understand the overall workflow.
 
 ## Install (once)
@@ -31,7 +32,7 @@ or from this folder: `python -m rmcgui`.
 * **File → New project** clears the file choices but keeps numbers and HPC settings.
 * You can also open a project directly: `python -m rmcgui my_study.rmcproj`.
 
-### Working copies — your originals are never touched
+### The app always makes a working copy of your dataset
 
 In step 1, give a short **study label** (e.g. `qdamp study`) and press **Make working copy and
 switch to it**. The app copies the .dat, .rmc6f and .dr into a new folder next to the originals'

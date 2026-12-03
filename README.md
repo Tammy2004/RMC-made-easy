@@ -38,11 +38,9 @@ Steps, in order (each page explains itself at the top):
 
 ---
 
-# rmctools — the library under the app
-
-Plain-Python functions behind the planned desktop GUI. No `input()` prompts;
-everything can also be run from a script or notebook. Needs Python ≥ 3.10,
-numpy, pandas, matplotlib. Works on Windows, macOS and Linux.
+# rmctools (the library under the app)
+Takes care of all the input validation and rmc-related Python functions.
+Needs Python ≥ 3.10, numpy, pandas, matplotlib. Works on Windows, macOS and Linux.
 
 | Module | Replaces / does |
 |---|---|

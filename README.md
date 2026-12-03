@@ -40,8 +40,9 @@ folder, named
 
     <System>_<label>_<YYYYMMDD>_<NN>      e.g.  Ni66Cr33_qdamp-study_20261203_01
 
-(System from the box composition; NN counts up if you make several the same day). File names
-inside are kept, so RMCProfile still pairs `X.dat` with `X.rmc6f`. The folder also gets
+(System from the box composition; NN counts up if you make several the same day). 
+
+File names inside are kept, so RMCProfile still pairs `X.dat` with `X.rmc6f`. The folder also gets
 `working_copy.json` (where each file came from, with checksums) and its own `.rmcproj`.
 From then on every fix and every new file (MC boxes, gaussdist output, targets, Clapp, WC) goes
 into that folder. If you try to fix files that still look like originals, the app asks first.

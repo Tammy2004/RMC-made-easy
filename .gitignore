@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+local_tests/
+local_tests_results.zip
+*.his6f
+*.out
+*_rmcprofile_log.txt
+sweep*/
+*.zip
+*.rmc6f

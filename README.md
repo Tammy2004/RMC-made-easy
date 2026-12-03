@@ -1,6 +1,7 @@
 # RMC made easy!
 
 Author: Tamanna Mishra (Mosaic Group) ft. Claude 
+
 Note: some scripts mentioned here aren't in this repository. They're referenced because they help the group understand the overall workflow.
 
 ## Install (once)

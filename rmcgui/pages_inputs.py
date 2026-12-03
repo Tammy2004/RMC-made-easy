@@ -9,7 +9,8 @@ from PySide6.QtWidgets import (QFormLayout, QGroupBox, QHBoxLayout, QHeaderView,
                                QLineEdit, QPushButton, QSpinBox, QTableWidget,
                                QTableWidgetItem)
 
-from rmctools.checker import check_run
+from rmctools import workspace
+from rmctools.checker import apply_fix, check_run, describe_fix
 from rmctools.datfile import DatFile
 from rmctools.env import find_program
 from rmctools.rmc6f import read_rmc6f
@@ -28,7 +29,12 @@ class SetupPage(StepPage):
         "one with the same name as the .dat.</li>"
         "<li><b>.dr</b> – the D(r) data to fit (for synthetic studies, a calculated pattern).</li>"
         "</ul>Picking the .dat fills in the other two from its contents. These paths are used by "
-        "every later step and remembered next time.")
+        "every later step and remembered next time.<br>"
+        "<b>Working copy</b>: before changing anything, copy the files into a new folder named "
+        "<code>System_label_YYYYMMDD_NN</code> (e.g. <code>Ni66Cr33_qdamp-study_20261203_01</code>). "
+        "The app then works only in that folder, and every file it writes (fixes, targets, Monte Carlo "
+        "boxes, sweeps) goes there, so your originals are never touched. A record of where each "
+        "file came from, with checksums, is kept in <code>working_copy.json</code>.")
 
     def build(self):
         g = QGroupBox("Run files")
@@ -43,6 +49,30 @@ class SetupPage(StepPage):
         self.summary.setWordWrap(True)
         f.addRow("", self.summary)
         self.body.addWidget(g)
+
+        g3 = QGroupBox("Working copy (keeps your originals untouched)")
+        f3 = QFormLayout(g3)
+        self.wc_state = QLabel()
+        self.wc_state.setWordWrap(True)
+        self.wc_state.setTextFormat(Qt.RichText)
+        f3.addRow(self.wc_state)
+        self.wc_label = QLineEdit()
+        self.wc_label.setPlaceholderText("short description, e.g. qdamp-study")
+        f3.addRow("Study label", self.wc_label)
+        self.wc_parent = FileField(mode="dir")
+        f3.addRow("Create it in", self.wc_parent)
+        self.wc_preview = QLabel()
+        f3.addRow("Folder name", self.wc_preview)
+        r3 = QHBoxLayout()
+        self.wc_btn = QPushButton("Make working copy and switch to it")
+        self.wc_btn.clicked.connect(self.make_copy)
+        r3.addWidget(self.wc_btn)
+        r3.addStretch()
+        f3.addRow(r3)
+        self.body.addWidget(g3)
+        self.wc_label.textChanged.connect(lambda _: self.update_copy_box())
+        self.wc_parent.changed.connect(lambda _: self.update_copy_box())
+        self.wc_parent.edit.textChanged.connect(lambda _: self.update_copy_box())
 
         g2 = QGroupBox("RMCProfile")
         f2 = QFormLayout(g2)
@@ -62,6 +92,7 @@ class SetupPage(StepPage):
         f2.addRow("", self.prog)
         self.body.addWidget(g2)
         self.body.addStretch()
+        self.persist = {"copy_label": self.wc_label, "copy_parent": self.wc_parent}
 
         self.dat.changed.connect(self.dat_chosen)
         self.cfg.changed.connect(lambda p: (self.project.set(rmc6f=p), self.describe()))
@@ -77,6 +108,61 @@ class SetupPage(StepPage):
         self.setup.setText(p.setup)
         self.owner.setText(p.owner)
         self.describe()
+        self.update_copy_box()
+
+    # ------------------------------------------------------------ working copy
+    def update_copy_box(self):
+        dat = self.project.path("dat")
+        if not dat:
+            self.wc_state.setText("Choose a .dat first.")
+            self.wc_btn.setEnabled(False)
+            self.wc_preview.setText("")
+            return
+        info = workspace.working_copy_info(dat.parent)
+        if info:
+            self.wc_state.setText(
+                f"<span style='color:#1a7f37;font-weight:600'>✔ Working copy.</span> "
+                f"Made {info.get('made', '?').replace('T', ' ')} from "
+                f"<code>{info.get('copied_from', '?')}</code>. Edits and new files stay in "
+                f"<code>{dat.parent.name}</code>. You can make another copy from here too.")
+        else:
+            self.wc_state.setText(
+                "<span style='color:#b35900;font-weight:600'>⚠ These look like your original "
+                "files.</span> Nothing has been changed, but fixes and new files would be written "
+                "next to them. Make a working copy first.")
+        if not self.wc_parent.text():
+            # default: next to the folder the originals are in
+            src = pathlib.Path((info or {}).get("copied_from") or dat.parent)
+            self.wc_parent.setText(src.parent)
+        try:
+            cfg = read_rmc6f(self.project.path("rmc6f") or dat.with_suffix(".rmc6f"))
+            nxt = workspace.next_folder(self.wc_parent.text(), workspace.system_name(cfg),
+                                        self.wc_label.text())
+            self.wc_preview.setText(f"<b>{nxt.name}</b>")
+            self.wc_btn.setEnabled(True)
+        except Exception as exc:
+            self.wc_preview.setText(f"<span style='color:#b00'>{exc}</span>")
+            self.wc_btn.setEnabled(False)
+
+    def make_copy(self):
+        p = self.project
+        extra = []
+        try:
+            folder = workspace.make_working_copy(p.dat, self.wc_parent.text(), self.wc_label.text(),
+                                                 cfg_path=p.rmc6f or None, extra_files=extra)
+        except Exception as exc:
+            from .common import error
+            error(self, f"Could not make the working copy: {exc}")
+            return
+        dat = folder / pathlib.Path(p.dat).name
+        self.dat.setText(dat)
+        self.dat_chosen(str(dat))
+        self.say(f"Made working copy {folder} and switched to it. Your originals were not changed.")
+        win = self.window()
+        if hasattr(win, "_write"):          # keep a project file with the copy
+            win._write(folder / f"{folder.name}.rmcproj")
+            self.say(f"Saved project file {folder.name}.rmcproj in the working copy.")
+        self.update_copy_box()
 
     def dat_chosen(self, path):
         path = pathlib.Path(path)
@@ -95,6 +181,7 @@ class SetupPage(StepPage):
             self.say(f"Could not read {path.name}: {exc}")
         self.project.set(**kw)
         self.describe()
+        self.update_copy_box()
 
     def describe(self):
         p = self.project.path("rmc6f")
@@ -148,8 +235,9 @@ class CheckPage(StepPage):
         row.addStretch()
         self.body.addLayout(row)
 
-        self.issues = QTableWidget(0, 2)
-        self.issues.setHorizontalHeaderLabels(["Level", "What was found"])
+        self.issues = QTableWidget(0, 3)
+        self.issues.setHorizontalHeaderLabels(["Level", "What was found", ""])
+        self.issues.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
         self.issues.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.issues.verticalHeader().hide()
         self.issues.setWordWrap(True)
@@ -203,7 +291,15 @@ class CheckPage(StepPage):
         order = {"error": 0, "warning": 1, "info": 2}
         issues = sorted(issues, key=lambda i: order[i.level])
         self.issues.setRowCount(len(issues))
+        self._issues = issues
         for r, i in enumerate(issues):
+            if i.fix:
+                b = QPushButton("Fix")
+                b.setToolTip(describe_fix(i.fix))
+                b.clicked.connect(lambda _=False, fx=i.fix: self.fix(fx))
+                self.issues.setCellWidget(r, 2, b)
+            else:
+                self.issues.removeCellWidget(r, 2)
             for c, v in enumerate([i.level.upper(), i.message]):
                 it = QTableWidgetItem(v)
                 it.setBackground(LEVEL_COLOUR[i.level])
@@ -213,6 +309,27 @@ class CheckPage(StepPage):
         n = {lv: sum(i.level == lv for i in issues) for lv in order}
         self.say(f"{n['error']} errors, {n['warning']} warnings, {n['info']} notes."
                  if issues else "No problems found.")
+
+    def fix(self, fx):
+        from PySide6.QtWidgets import QMessageBox
+        dat = self.project.path("dat")
+        if workspace.is_original(dat):
+            r = QMessageBox.question(
+                self, "These are your original files",
+                f"This would {describe_fix(fx)}, changing a file in\n{dat.parent}\n\n"
+                "That folder is not a working copy. Make one in step 1 first (recommended), "
+                "or change the original anyway?",
+                QMessageBox.Cancel | QMessageBox.Yes, QMessageBox.Cancel)
+            if r != QMessageBox.Yes:
+                self.say("Not changed. Make a working copy in step 1, then fix it there.")
+                return
+        try:
+            self.say("Fixed: " + apply_fix(fx, dat))
+        except Exception as exc:
+            self.say(f"Could not fix: {exc}")
+            return
+        self.load_table()
+        self.run_checks()
 
     def save_copy(self):
         from PySide6.QtWidgets import QFileDialog

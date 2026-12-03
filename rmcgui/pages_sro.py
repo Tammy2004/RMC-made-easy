@@ -161,8 +161,13 @@ class SROPage(StepPage):
         self.m_to_target.setEnabled(True)
         self.say(f"α calculated for {len(r.alpha)} shells ({r.structure}). Shell sizes: {r.shell_sizes}.")
 
+    def out_dir(self) -> pathlib.Path:
+        """Where this step writes files: the project's working folder."""
+        return pathlib.Path(self.project.work_dir or pathlib.Path(self.m_cfg.text()).parent)
+
     def save_wc(self):
-        p = wc.write_wc_dat(self.result, self.cfg_measured)
+        p = wc.write_wc_dat(self.result, self.cfg_measured,
+                            self.out_dir() / f"{self.cfg_measured.stem}_WC.dat")
         self.say(f"Saved {p}")
 
     def to_target(self):
@@ -313,12 +318,15 @@ class SROPage(StepPage):
         self.mc_bar.setRange(0, n)
         self._mc_hist = []
 
+        out = self.out_dir()
+
         def job(progress=None):
             cfg = read_rmc6f(cfgp)
             res = wc.monte_carlo(cfg, fit, n, weight=self.mc_weight.value(),
                                  seed=self.mc_seed.value(), report_every=max(1000, n // 200),
                                  progress=progress)
-            paths = wc.save_mc(res, cfg, self.mc_suffix.text() or "run", owner=self.project.owner)
+            paths = wc.save_mc(res, cfg, self.mc_suffix.text() or "run", owner=self.project.owner,
+                               folder=out)
             return res, paths
 
         def prog(moves, acc, cost):
@@ -393,7 +401,8 @@ class SROPage(StepPage):
         self.c_save = QPushButton("Save .clapp tables")
         self.c_save.setEnabled(False)
         self.c_save.clicked.connect(lambda: self.say(
-            "Saved " + ", ".join(p.name for p in clapp.save(self.c_res, self.c_cfgobj).values())))
+            "Saved " + ", ".join(p.name for p in clapp.save(self.c_res, self.c_cfgobj,
+                                                             self.out_dir()).values())))
         b.addWidget(self.c_run)
         b.addWidget(self.c_save)
         b.addStretch()

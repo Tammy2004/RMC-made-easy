@@ -110,7 +110,8 @@ class DisplacePage(StepPage):
         cur = self.out.text()
         # only replace an empty or automatically made name (…_U<number>.rmc6f)
         if p.name and (not cur or re.search(r"_U[\d.eE-]+\.rmc6f$", cur)):
-            self.out.setText(p.with_name(f"{p.stem}_U{self.u.value():g}.rmc6f"))
+            folder = pathlib.Path(self.project.work_dir) if self.project.work_dir else p.parent
+            self.out.setText(folder / f"{p.stem}_U{self.u.value():g}.rmc6f")
 
     def fill_cutoffs(self):
         try:

@@ -9,13 +9,70 @@ import pandas as pd
 
 
 def read_dr(path):
-    """Returns (r, y, n_declared, title). Line 1 = point count, line 2 = title."""
+    """Returns (r, y, n_declared, title). Line 1 = point count, line 2 = title.
+    Raises with the line numbers of any lines that aren't two numbers."""
+    info = inspect_dr(path)
+    if info["bad_lines"]:
+        shown = ", ".join(f"line {n}: '{t[:30]}'" for n, t in info["bad_lines"][:5])
+        raise ValueError(f"{len(info['bad_lines'])} line(s) are not 'r value' pairs ({shown})")
+    if info["n_declared"] is None:
+        raise ValueError("line 1 should be the number of points")
+    return info["r"], info["y"], info["n_declared"], info["title"]
+
+
+def inspect_dr(path) -> dict:
+    """Read a .dr leniently and describe it, without failing on bad lines.
+
+    Returns n_declared (line 1, or None), title, r, y, n_rows (data rows that
+    parsed), bad_lines [(line number, text)], blank_lines (count inside the
+    data), step (median spacing), uneven (True if spacing varies), r_sorted.
+    """
     path = pathlib.Path(path)
     lines = path.read_text(errors="replace").splitlines()
-    n_declared = int(lines[0].split()[0])
+    try:
+        n_declared = int(lines[0].split()[0])
+    except (IndexError, ValueError):
+        n_declared = None
     title = lines[1].strip() if len(lines) > 1 else ""
-    data = np.loadtxt(lines[2:], ndmin=2)
-    return data[:, 0], data[:, 1], n_declared, title
+    r, y, bad = [], [], []
+    blanks = 0
+    last_data = max((i for i, ln in enumerate(lines) if ln.strip()), default=0)
+    for i, ln in enumerate(lines[2:], start=3):
+        s = ln.strip()
+        if not s:
+            if i - 1 < last_data:
+                blanks += 1
+            continue
+        parts = s.replace(",", " ").split()
+        try:
+            a, b = float(parts[0]), float(parts[1])
+            if not (np.isfinite(a) and np.isfinite(b)):
+                raise ValueError
+            r.append(a)
+            y.append(b)
+        except (IndexError, ValueError):
+            bad.append((i, s))
+    r, y = np.asarray(r), np.asarray(y)
+    d = np.diff(r) if len(r) > 1 else np.array([0.0])
+    step = float(np.median(d)) if len(r) > 1 else 0.0
+    return {"n_declared": n_declared, "title": title, "r": r, "y": y, "n_rows": len(r),
+            "bad_lines": bad, "blank_lines": blanks, "step": step,
+            "uneven": bool(len(r) > 2 and np.abs(d - step).max() > 1e-6 * max(1.0, abs(step))),
+            "r_sorted": bool(np.all(d > 0))}
+
+
+def fix_dr_count(path) -> int:
+    """Rewrite line 1 with the real number of data rows and drop blank lines
+    between data rows. Returns the number of rows."""
+    path = pathlib.Path(path)
+    info = inspect_dr(path)
+    if info["bad_lines"]:
+        raise ValueError("fix the unreadable lines first (see the check report)")
+    lines = path.read_text(errors="replace").splitlines()
+    lines = lines[:2] + [ln for ln in lines[2:] if ln.strip()]
+    lines[0] = f"{info['n_rows']:12d}"
+    path.write_text("\n".join(lines) + "\n")
+    return info["n_rows"]
 
 
 def write_dr(path, r, y, title: str, kind: str = "D(r)") -> pathlib.Path:

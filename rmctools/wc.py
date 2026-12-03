@@ -277,10 +277,10 @@ def monte_carlo(cfg: Config, fit_path, n_moves: int, structure: str | None = Non
                     n_moves, accepted, err)
 
 
-def save_mc(res: MCResult, source: Config, suffix: str, owner: str = "") -> dict:
+def save_mc(res: MCResult, source: Config, suffix: str, owner: str = "", folder=None) -> dict:
     """Writes <stem>_postMC_<suffix>.rmc6f and a log table; returns paths."""
     stem = source.stem
-    folder = source.path.parent if source.path else pathlib.Path(".")
+    folder = pathlib.Path(folder) if folder else (source.path.parent if source.path else pathlib.Path("."))
     cfg_path = write_rmc6f(res.cfg, folder / f"{stem}_postMC_{suffix}.rmc6f", owner=owner,
                            generated_by="rmctools.wc.monte_carlo")
     T = len(source.labels)

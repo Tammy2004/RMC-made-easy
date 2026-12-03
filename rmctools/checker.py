@@ -1,10 +1,15 @@
-"""Pre-flight checks for an RMCProfile run: values inside the .dat, and
-consistency between the .dat, the .rmc6f and the data files.
+"""
 
-check_run() returns a list of Issue(level, message). Levels:
-  error   - the run will fail, stall, or silently do the wrong thing
-  warning - probably a mistake; the GUI asks you to confirm
-  info    - worth knowing
+* Pre-run checks for an RMCProfile run: values inside the .dat, and
+* consistency between the .dat, the .rmc6f and the data files.
+
+check_run() returns a list of Issue(level, message). 
+
+Levels:
+  * error   - the run will fail, stall, or silently do the wrong thing
+  * warning - probably a mistake; the GUI asks you to confirm
+  * info    - worth knowing
+
 """
 from __future__ import annotations
 
@@ -14,7 +19,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .datfile import DatFile
-from .drfile import read_dr
+from .drfile import fix_dr_count, inspect_dr
 from .rmc6f import Config, read_rmc6f
 
 
@@ -22,9 +27,15 @@ from .rmc6f import Config, read_rmc6f
 class Issue:
     level: str
     message: str
+    fix: dict | None = None      # set when apply_fix() can repair it automatically
 
     def __str__(self):
         return f"[{self.level.upper()}] {self.message}"
+
+
+def _n(x) -> str:
+    """1000000 rather than 1e+06 for whole numbers."""
+    return str(int(x)) if float(x).is_integer() else f"{x:g}"
 
 
 def _nums(s):
@@ -36,14 +47,15 @@ def _nums(s):
             pass
     return out
 
+# * Checks .dat file for validity of parameters and warns user
 
 def check_run(dat_path, cfg_path=None, wall_time_min: float | None = None) -> list[Issue]:
     dat_path = pathlib.Path(dat_path)
     d = DatFile.read(dat_path)
     folder = dat_path.parent
     I: list[Issue] = []
-    err = lambda m: I.append(Issue("error", m))
-    warn = lambda m: I.append(Issue("warning", m))
+    err = lambda m, fix=None: I.append(Issue("error", m, fix))
+    warn = lambda m, fix=None: I.append(Issue("warning", m, fix))
     info = lambda m: I.append(Issue("info", m))
 
     # ---------------------------------------------------------- run length
@@ -52,13 +64,13 @@ def check_run(dat_path, cfg_path=None, wall_time_min: float | None = None) -> li
     if it is None and tl is None:
         err("Neither ITERATION_LIMIT nor TIME_LIMIT is set: the run has no stopping condition.")
     if it is not None and it <= 0:
-        err(f"ITERATION_LIMIT = {it:g}: must be > 0 or the run does nothing / stalls.")
+        err(f"ITERATION_LIMIT = {_n(it)}: must be > 0 or the run does nothing / stalls.")
     if tl is not None and tl <= 0:
-        err(f"TIME_LIMIT = {tl:g}: must be > 0.")
+        err(f"TIME_LIMIT = {_n(tl)}: must be > 0.")
     if tl is not None and wall_time_min:
         first, later = (("TIME_LIMIT", "job wall time") if tl <= wall_time_min
                         else ("job wall time", "TIME_LIMIT"))
-        info(f"TIME_LIMIT is {tl:g} min and the job wall time is {wall_time_min:g} min: "
+        info(f"TIME_LIMIT is {_n(tl)} min and the job wall time is {_n(wall_time_min)} min: "
              f"the run stops at the {first} (whichever is shorter happens first, as does "
              f"ITERATION_LIMIT if reached sooner); the {later} will not be reached.")
     for key in ("PRINT_PERIOD", "SAVE_PERIOD"):
@@ -67,10 +79,10 @@ def check_run(dat_path, cfg_path=None, wall_time_min: float | None = None) -> li
             err(f"{key} = {v:g}: must be > 0.")
     pp = d.get_float("PRINT_PERIOD")
     if pp and it and pp > it:
-        warn(f"PRINT_PERIOD ({pp:g}) > ITERATION_LIMIT ({it:g}): the .chi2 file will have almost no points.")
+        warn(f"PRINT_PERIOD ({_n(pp)}) > ITERATION_LIMIT ({_n(it)}): the .chi2 file will have almost no points.")
     title = (d.get("TITLE") or "").lower()
     if ("zero" in title or "forward" in title) and it and it > 0:
-        info(f"TITLE says '{d.get('TITLE')}', but ITERATION_LIMIT = {it:g} so atoms will move. "
+        info(f"TITLE says '{d.get('TITLE')}', but ITERATION_LIMIT = {_n(it)} so atoms will move. "
              "For a pure forward calculation use a very small limit.")
 
     # -------------------------------------------------------------- moves
@@ -127,6 +139,8 @@ def check_run(dat_path, cfg_path=None, wall_time_min: float | None = None) -> li
 
     # ------------------------------------------------------------ data sets
     dr_step = d.get_float("R_SPACING")
+
+    # Parses every block of data such as SWAP, NEUTRON DATA, XRAY DATA, etc.
     blocks = d.data_blocks()
     if not blocks:
         warn("No *_DATA block: nothing to fit.")
@@ -150,35 +164,94 @@ def check_run(dat_path, cfg_path=None, wall_time_min: float | None = None) -> li
                 err(f"{tag}: {key} = {v[0]:g}; must be ≥ 0.")
         if "REAL_SPACE" not in b["kind"]:
             continue
-        try:
-            r, y, n_decl, title = read_dr(p)
-        except Exception as exc:
-            err(f"{tag}: cannot read '{name}': {exc}")
+        D = inspect_dr(p)
+        r, n_rows, n_decl, title = D["r"], D["n_rows"], D["n_declared"], D["title"]
+        fix_count = {"kind": "dr_count", "file": str(p)}
+        if D["bad_lines"]:
+            shown = "; ".join(f"line {n}: '{t[:40]}'" for n, t in D["bad_lines"][:6])
+            more = f" (and {len(D['bad_lines']) - 6} more)" if len(D["bad_lines"]) > 6 else ""
+            err(f"{tag}: '{name}' has {len(D['bad_lines'])} line(s) that are not two numbers "
+                f"(r, value): {shown}{more}. RMCProfile will stop or misread the data there.")
+        if D["blank_lines"]:
+            warn(f"{tag}: '{name}' has {D['blank_lines']} blank line(s) between data rows.", fix_count)
+        if n_rows == 0:
+            err(f"{tag}: '{name}' contains no data rows.")
             continue
-        if n_decl != len(r):
-            err(f"{tag}: '{name}' says {n_decl} points on line 1 but has {len(r)}.")
+        if n_decl is None:
+            err(f"{tag}: line 1 of '{name}' should be the number of points; "
+                f"the file has {n_rows} data rows.", fix_count)
+        elif n_decl != n_rows:
+            err(f"{tag}: line 1 of '{name}' says {n_decl} points but the file has "
+                f"{n_rows} data rows.", fix_count)
+        if not D["r_sorted"]:
+            err(f"{tag}: r values in '{name}' are not strictly increasing.")
+        if D["uneven"]:
+            warn(f"{tag}: r spacing in '{name}' is not constant.")
         if "POLARIS" in title.upper() or "MINT" in title.upper():
             info(f"{tag}: '{name}' title describes an experimental file ('{title[:60]}…'); "
                  "if this is synthetic data the title is misleading.")
-        step = np.median(np.diff(r))
+        step = D["step"]
         if dr_step and abs(step - dr_step) > 1e-6:
             warn(f"{tag}: data spacing {step:g} Å ≠ R_SPACING {dr_step:g} Å.")
-        sp = int(_nums(k.get("START_POINT"))[0]) if _nums(k.get("START_POINT")) else 1
+        sp_vals = _nums(k.get("START_POINT"))
+        sp = int(sp_vals[0]) if sp_vals else 1
         ep_vals = _nums(k.get("END_POINT"))
-        ep = int(ep_vals[0]) if ep_vals else len(r)
+        ep = int(ep_vals[0]) if ep_vals else n_rows
         if not (1 <= sp < ep):
             err(f"{tag}: START_POINT {sp} must be ≥ 1 and below END_POINT {ep}.")
-        if ep > len(r):
-            err(f"{tag}: END_POINT {ep} is beyond the {len(r)} points in '{name}'.")
-        elif cfg is not None:
-            r_end = r[ep - 1]
-            if r_end > cfg.half_box + 1e-6:
-                last_ok = int(np.searchsorted(r, cfg.half_box, side="right"))
-                warn(f"{tag}: END_POINT {ep} is r = {r_end:g} Å, beyond half the box "
-                     f"({cfg.half_box:g} Å). RMCProfile only calculates to the half box, so "
-                     f"points past {last_ok} are fitted against nothing useful. "
-                     f"Use END_POINT :: {last_ok}.")
+        limit = n_rows
+        if cfg is not None:
+            limit = min(n_rows, int(np.searchsorted(r, cfg.half_box + 1e-9, side="right")))
+        fix_end = {"kind": "end_point", "block_line": b["line_no"], "value": limit}
+        if ep > n_rows:
+            err(f"{tag}: END_POINT {ep} is beyond the {n_rows} data rows in '{name}'. "
+                f"Use END_POINT :: {limit}.", fix_end)
+        elif cfg is not None and r[ep - 1] > cfg.half_box + 1e-6:
+            warn(f"{tag}: END_POINT {ep} is r = {r[ep - 1]:g} Å, beyond half the box "
+                 f"({cfg.half_box:g} Å). RMCProfile only calculates to the half box, so "
+                 f"points past {limit} are fitted against nothing useful. "
+                 f"Use END_POINT :: {limit}.", fix_end)
+        if 1 <= sp <= n_rows and 1 <= ep <= n_rows and sp < ep:
+            ok = "matches" if n_decl == n_rows else "does NOT match"
+            info(f"{tag}: '{name}' has {n_rows} data rows (line 1 says {n_decl}: {ok}), "
+                 f"r = {r[0]:g}–{r[-1]:g} Å in steps of {step:g} Å. The .dat fits points "
+                 f"{sp}–{ep} (r = {r[sp - 1]:g}–{r[ep - 1]:g} Å, {ep - sp + 1} points).")
     return I
+
+
+def describe_fix(fix: dict) -> str:
+    if fix["kind"] == "dr_count":
+        return (f"rewrite line 1 of {pathlib.Path(fix['file']).name} with the real row count "
+                "and remove blank lines")
+    if fix["kind"] == "end_point":
+        return f"set END_POINT :: {fix['value']} in the .dat"
+    return fix["kind"]
+
+
+def apply_fix(fix: dict, dat_path) -> str:
+    """Repair one fixable issue in place. Returns what was done."""
+    if fix["kind"] == "dr_count":
+        n = fix_dr_count(fix["file"])
+        return f"{pathlib.Path(fix['file']).name}: line 1 set to {n}"
+    if fix["kind"] == "end_point":
+        d = DatFile.read(dat_path)
+        # the END_POINT belonging to this data block (the first one after its header line)
+        ents = [e for e in d.entries() if e.line_no > fix["block_line"]]
+        target = None
+        for e in ents:
+            if e.section is None:
+                break
+            if e.key.upper() == "END_POINT":
+                target = e
+                break
+        if target is None:
+            raise KeyError("no END_POINT line in that data block")
+        d.lines[target.line_no] = d.lines[target.line_no].split("::")[0] + f":: {fix['value']}"
+        d.write(dat_path)
+        if DatFile.read(dat_path).lines[target.line_no].split("::")[1].strip() != str(fix["value"]):
+            raise RuntimeError("END_POINT did not save correctly")
+        return f"{pathlib.Path(dat_path).name}: END_POINT set to {fix['value']}"
+    raise ValueError(f"unknown fix {fix['kind']}")
 
 
 def format_report(issues: list[Issue]) -> str:

@@ -1,5 +1,8 @@
 # RMC Workflow — desktop app + rmctools library
 
+Author: Tamanna Mishra (Mosaic Group) ft. Claude 
+Note: some scripts mentioned here aren't in this repository. They're referenced because they help the group understand the overall workflow.
+
 ## Install (once)
 
 ```
@@ -11,6 +14,8 @@ pip install -r requirements.txt
 
 Double-click `run_gui.bat` (Windows), `run_gui.command` (macOS) or `run_gui.sh` (Linux),
 or from this folder: `python -m rmcgui`.
+
+[ currently only works for FCC structures ]
 
 ### Your settings are remembered
 
@@ -26,10 +31,31 @@ or from this folder: `python -m rmcgui`.
 * **File → New project** clears the file choices but keeps numbers and HPC settings.
 * You can also open a project directly: `python -m rmcgui my_study.rmcproj`.
 
+### Working copies — your originals are never touched
+
+In step 1, give a short **study label** (e.g. `qdamp study`) and press **Make working copy and
+switch to it**. The app copies the .dat, .rmc6f and .dr into a new folder next to the originals'
+folder, named
+
+    <System>_<label>_<YYYYMMDD>_<NN>      e.g.  Ni66Cr33_qdamp-study_20261203_01
+
+(System from the box composition; NN counts up if you make several the same day). File names
+inside are kept, so RMCProfile still pairs `X.dat` with `X.rmc6f`. The folder also gets
+`working_copy.json` (where each file came from, with checksums) and its own `.rmcproj`.
+From then on every fix and every new file (MC boxes, gaussdist output, targets, Clapp, WC) goes
+into that folder. If you try to fix files that still look like originals, the app asks first.
+
+### .dr point-count check
+
+Step 2 counts the data rows in the .dr and compares them with line 1 (the declared count) and
+with the START_POINT/END_POINT range in the .dat. It reports text or blank lines by line number,
+uneven r spacing, and END_POINT past the data or past half the box. The common ones have a
+**Fix** button: rewrite line 1 with the real count, or set END_POINT to the half-box point.
+
 Steps, in order (each page explains itself at the top):
 
-1. Project & programs — pick the .dat (fills in .rmc6f and .dr), and RMCProfile_setup.bat
-2. Check run files — errors / warnings / notes; edit .dat values and save a copy
+1. Project & programs — pick the .dat (fills in .rmc6f and .dr), make a working copy, and RMCProfile_setup.bat
+2. Check run files — errors / warnings / notes with Fix buttons (incl. .dr row count); edit .dat values
 3. Short-range order — measure Warren–Cowley α, edit a target, Monte Carlo to reach it, Clapp
 4. Thermal displacement — gaussdist with correlated motion, run for you
 5. Synthetic target — RMCProfile forward calculation (dummy data), degradation filters, save .dr

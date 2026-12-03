@@ -1,4 +1,4 @@
-"""Clapp configurations and enhancement factors (port of Clapp_v3_gam_p3.py).
+"""Clapp configurations (CC) and enhancement factors (port of Clapp_v3_gam_p3.py).
 
 The classification logic is kept exactly as in the original; changes are:
   * no input() prompts; data tables passed in or found next to the package
@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+import matplotlib.pyplot as plt
 
 from .rmc6f import Config
 
@@ -58,8 +59,8 @@ def calculate(cfg: Config, dict_path=None, occ_path=None) -> ClappResult:
     clapp, occ = _load_tables(dict_path, occ_path)
     T = len(cfg.labels)
     n = 2 * np.asarray(cfg.supercell)
-    g = cfg.grid()
-    lut = -np.ones(tuple(n), np.int64)
+    g = cfg.grid() # every atom is put on an integer grid in units of half a lattice parameter
+    lut = -np.ones(tuple(n), np.int64) # lookup table to hold the index of the atom at that lattice point in the grid; -1 means no atom is present.
     lut[g[:, 0], g[:, 1], g[:, 2]] = np.arange(cfg.n_atoms)
     nb = np.mod(g[:, None, :] + FCC_NN[None], n)
     idx = lut[nb[..., 0], nb[..., 1], nb[..., 2]]          # (N, 12)
@@ -155,7 +156,6 @@ def save(res: ClappResult, cfg: Config, folder=None) -> dict:
 
 
 def plot_ef(res: ClappResult, split: int = 1, which: str = "Tot", ax=None):
-    import matplotlib.pyplot as plt
     ax = ax or plt.subplots(figsize=(9, 4))[1]
     t = res.ef[split]
     cols = {"Tot": ["EF_Tot"], "A": ["EF_A"], "B": ["EF_B"], "AB": ["EF_A", "EF_B"]}[which]

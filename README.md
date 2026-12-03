@@ -109,3 +109,5 @@ sweep.build_bundle("Ni66Cr33_Random2.dat", table, "my_sweep",
 ```
 
 `tests/compare_orig.py` checks WC and Clapp results against the original scripts.
+
+![Screenshot of the app](RMC_made_easy\imgs\demo1.png)
